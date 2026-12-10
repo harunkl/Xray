@@ -2,132 +2,54 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#12131A"
-    android:orientation="vertical">
+    android:background="#0D1117"
+    android:orientation="vertical"
+    android:padding="14dp">
+
+    <!-- Tab Mode Xray / XrayDNS -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="42dp"
+        android:background="#161B22"
+        android:orientation="horizontal"
+        android:padding="3dp">
+
+        <Button
+            android:id="@+id/btnTabXray"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:backgroundTint="#21262D"
+            android:text="Xray"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF" />
+
+        <Button
+            android:id="@+id/btnTabXrayDns"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:backgroundTint="#0D1117"
+            android:text="XrayDNS"
+            android:textAllCaps="false"
+            android:textColor="#8B949E" />
+    </LinearLayout>
 
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:padding="14dp">
+        android:layout_marginTop="10dp"
+        android:layout_weight="1">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <!-- Selector Mode: Xray vs XrayDNS -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="42dp"
-                android:background="#1E202B"
-                android:orientation="horizontal"
-                android:padding="4dp">
-
-                <TextView
-                    android:id="@+id/modeXray"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:text="Xray"
-                    android:textColor="#8E92A4"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/modeXrayDns"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:background="#2E3244"
-                    android:gravity="center"
-                    android:text="XrayDNS"
-                    android:textColor="#FFFFFF"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <!-- Panel Parameter SlowDNS (Hanya tampil saat mode XrayDNS dipilih) -->
-            <LinearLayout
-                android:id="@+id/panelSlowDns"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:orientation="vertical">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <EditText
-                        android:id="@+id/etDns"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:background="#1E202B"
-                        android:hint="DNS (mis. 8.8.8.8)"
-                        android:padding="10dp"
-                        android:text="8.8.8.8"
-                        android:textColor="#FFFFFF"
-                        android:textColorHint="#6C7086"
-                        android:textSize="13sp" />
-
-                    <EditText
-                        android:id="@+id/etNameserver"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
-                        android:background="#1E202B"
-                        android:hint="Nameserver (NS)"
-                        android:padding="10dp"
-                        android:textColor="#FFFFFF"
-                        android:textColorHint="#6C7086"
-                        android:textSize="13sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="horizontal">
-
-                    <EditText
-                        android:id="@+id/etPublicKey"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="2"
-                        android:background="#1E202B"
-                        android:hint="PublicKey (Hex)"
-                        android:padding="10dp"
-                        android:textColor="#FFFFFF"
-                        android:textColorHint="#6C7086"
-                        android:textSize="13sp" />
-
-                    <EditText
-                        android:id="@+id/etMtu"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
-                        android:background="#1E202B"
-                        android:hint="MTU"
-                        android:inputType="number"
-                        android:padding="10dp"
-                        android:text="1232"
-                        android:textColor="#FFFFFF"
-                        android:textColorHint="#6C7086"
-                        android:textSize="13sp" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- Input & Simpan Akun Xray -->
+            <!-- Header Tambah / Simpan Akun -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -136,112 +58,207 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="Tambah / Simpan Akun"
-                    android:textColor="#A6ADC8"
-                    android:textSize="13sp"
+                    android:textColor="#E6EDF3"
                     android:textStyle="bold" />
 
                 <Button
-                    android:id="@+id/btnPasteUri"
+                    android:id="@+id/btnPaste"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
+                    android:layout_height="36dp"
                     android:layout_marginEnd="6dp"
-                    android:backgroundTint="#2E3244"
-                    android:text="Paste"
-                    android:textColor="#FFFFFF"
-                    android:textSize="11sp" />
+                    android:backgroundTint="#21262D"
+                    android:text="PASTE"
+                    android:textColor="#E6EDF3"
+                    android:textSize="12sp" />
 
                 <Button
                     android:id="@+id/btnSaveAccount"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:backgroundTint="#1E66F5"
-                    android:text="+ Simpan Akun"
+                    android:layout_height="36dp"
+                    android:backgroundTint="#1F6FEB"
+                    android:text="+ SIMPAN AKUN"
                     android:textColor="#FFFFFF"
-                    android:textSize="11sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <EditText
-                android:id="@+id/etXrayUri"
+                android:id="@+id/etAccountInput"
                 android:layout_width="match_parent"
-                android:layout_height="68dp"
-                android:layout_marginTop="6dp"
-                android:background="#1E202B"
+                android:layout_height="72dp"
+                android:layout_marginTop="8dp"
+                android:background="#161B22"
                 android:gravity="top|start"
                 android:hint="Tempel vmess:// atau vless:// lalu klik + Simpan Akun..."
                 android:padding="10dp"
-                android:textColor="#CDD6F4"
-                android:textColorHint="#6C7086"
+                android:textColor="#C9D1D9"
+                android:textColorHint="#6E7681"
                 android:textSize="12sp" />
 
             <!-- Daftar Akun Tersimpan -->
             <TextView
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:text="Daftar Akun Tersimpan (Ketuk untuk memilih)"
-                android:textColor="#A6ADC8"
-                android:textSize="12sp"
+                android:textColor="#E6EDF3"
                 android:textStyle="bold" />
 
             <LinearLayout
-                android:id="@+id/containerSavedAccounts"
+                android:id="@+id/accountListContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:orientation="vertical" />
 
             <!-- Ping / Handshake Test -->
-            <TextView
+            <Button
                 android:id="@+id/btnPingTest"
                 android:layout_width="match_parent"
-                android:layout_height="40dp"
-                android:layout_marginTop="12dp"
-                android:background="#1E202B"
-                android:gravity="center_vertical"
-                android:paddingHorizontal="12dp"
-                android:text="⚡ Ping / Handshake Test • Tap to test"
-                android:textColor="#CDD6F4"
-                android:textSize="13sp" />
+                android:layout_height="42dp"
+                android:layout_marginTop="10dp"
+                android:backgroundTint="#161B22"
+                android:gravity="start|center_vertical"
+                android:paddingStart="12dp"
+                android:text="⚡ Ping / Handshake Test"
+                android:textAllCaps="false"
+                android:textColor="#E6EDF3" />
 
-            <!-- Kotak LOG langsung di bawah Ping -->
-            <TextView
+            <!-- ================= EDITOR JSON ================= -->
+            <LinearLayout
                 android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="#161B22"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:id="@+id/headerJsonEditor"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:background="#1F242D"
+                    android:gravity="center_vertical"
+                    android:paddingHorizontal="12dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="📦 Editor JSON (Konfigurasi Aktif)"
+                        android:textColor="#E6EDF3"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvJsonToggleIcon"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="▲"
+                        android:textColor="#8B949E" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/bodyJsonEditor"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="240dp"
+                        android:background="#0D1117"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tvLineNumbers"
+                            android:layout_width="36dp"
+                            android:layout_height="match_parent"
+                            android:background="#161B22"
+                            android:fontFamily="monospace"
+                            android:gravity="end|top"
+                            android:paddingTop="8dp"
+                            android:paddingEnd="6dp"
+                            android:text="1"
+                            android:textColor="#6E7681"
+                            android:textSize="11sp" />
+
+                        <EditText
+                            android:id="@+id/etJsonEditor"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:background="@android:color/transparent"
+                            android:fontFamily="monospace"
+                            android:gravity="top|start"
+                            android:inputType="textMultiLine|textNoSuggestions"
+                            android:padding="8dp"
+                            android:scrollHorizontally="true"
+                            android:textColor="#C9D1D9"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:padding="8dp">
+
+                        <Button
+                            android:id="@+id/btnFormatJson"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:backgroundTint="#21262D"
+                            android:text="Rapikan JSON"
+                            android:textAllCaps="false"
+                            android:textColor="#C9D1D9"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/btnSaveJson"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:backgroundTint="#238636"
+                            android:text="Simpan JSON"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+            <!-- =============================================== -->
+
+            <!-- LOG -->
+            <TextView
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:text="LOG"
-                android:textColor="#A6ADC8"
-                android:textSize="12sp"
+                android:textColor="#E6EDF3"
                 android:textStyle="bold" />
 
-            <ScrollView
-                android:id="@+id/scrollLog"
+            <TextView
+                android:id="@+id/tvLogs"
                 android:layout_width="match_parent"
-                android:layout_height="170dp"
+                android:layout_height="150dp"
                 android:layout_marginTop="6dp"
-                android:background="#0D0E14"
-                android:nestedScrollingEnabled="true"
-                android:padding="10dp">
-
-                <TextView
-                    android:id="@+id/tvLogOutput"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="monospace"
-                    android:text="Menunggu koneksi..."
-                    android:textColor="#A6E3A1"
-                    android:textSize="11sp" />
-            </ScrollView>
-
+                android:background="#161B22"
+                android:fontFamily="monospace"
+                android:padding="8dp"
+                android:textColor="#8B949E"
+                android:textSize="11sp" />
         </LinearLayout>
     </ScrollView>
 
-    <!-- Panel Kontrol Bawah -->
+    <!-- Panel Status Bawah -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#191B24"
+        android:layout_marginTop="8dp"
+        android:background="#161B22"
+        android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="14dp">
+        android:padding="10dp">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -250,56 +267,30 @@
             android:orientation="vertical">
 
             <TextView
-                android:id="@+id/tvStatus"
+                android:id="@+id/tvConnectionStatus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="■ DISCONNECTED"
-                android:textColor="#F38BA8"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tvDuration"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Duration: 00:00:00"
-                android:textColor="#A6ADC8"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/tvTraffic"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="↑ 0.00 MB   ↓ 0.00 MB"
-                android:textColor="#A6ADC8"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
-
-            <Button
-                android:id="@+id/btnConnectToggle"
-                android:layout_width="130dp"
-                android:layout_height="40dp"
-                android:backgroundTint="#40A02B"
-                android:text="CONNECT"
                 android:textColor="#FFFFFF"
                 android:textStyle="bold" />
 
-            <Button
-                android:id="@+id/btnReconnect"
-                android:layout_width="130dp"
-                android:layout_height="40dp"
-                android:layout_marginTop="4dp"
-                android:backgroundTint="#2E3244"
-                android:text="RECONNECT"
-                android:textColor="#CDD6F4"
+            <TextView
+                android:id="@+id/tvTrafficStats"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="↑ 0,00 MB  ↓ 0,00 MB"
+                android:textColor="#8B949E"
                 android:textSize="12sp" />
         </LinearLayout>
+
+        <Button
+            android:id="@+id/btnConnect"
+            android:layout_width="130dp"
+            android:layout_height="44dp"
+            android:backgroundTint="#238636"
+            android:text="CONNECT"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>
