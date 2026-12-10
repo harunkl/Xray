@@ -45,7 +45,7 @@ class DnsVpnService : VpnService() {
             return
         }
 
-        // 1. Jika mode XRAYDNS, jalankan DNSTT client terlebih dahulu di port 127.0.0.1:7000
+        // 1. Jika mode XRAYDNS, jalankan DNSTT client di port 127.0.0.1:7000
         if (mode == "XRAYDNS") {
             if (domain.isEmpty() || pubkey.isEmpty()) {
                 sendLog("[ERROR] Nameserver Domain & Public Key wajib diisi di mode XrayDNS!")
@@ -70,11 +70,14 @@ class DnsVpnService : VpnService() {
             .start()
         streamOutputToLog("XRAY", xrayProcess!!)
 
-        // 3. Bangun antarmuka VPN TUN
+        // Beri waktu 300ms agar port 127.0.0.1:10808 siap sebelum tun2socks masuk
+        Thread.sleep(300)
+
+        // 3. Bangun antarmuka VPN TUN (IPv4)
         val builder = Builder()
             .setSession("XrayDNS")
             .setMtu(1500)
-            .addAddress("10.0.0.2", 24)
+            .addAddress("198.18.0.1", 15)
             .addRoute("0.0.0.0", 0)
             .addDnsServer("8.8.8.8")
             .addDnsServer("1.1.1.1")
@@ -94,12 +97,13 @@ class DnsVpnService : VpnService() {
         val fd = vpnInterface!!.fd
         sendLog("[TUN] Antarmuka TUN aktif (FD=$fd). Menghubungkan tun2socks...")
 
-        // 4. Jalankan tun2socks sesuai flag resmi xjasonlyu/tun2socks (-d, -p, --loglevel)
+        // 4. Jalankan xjasonlyu/tun2socks (UDP DNS otomatis diteruskan ke socks5://127.0.0.1:10808)
         tun2socksProcess = ProcessBuilder(
             tun2socksBin,
             "-d", "fd://$fd",
             "-p", "socks5://127.0.0.1:10808",
-            "--loglevel", "warn"
+            "--mtu", "1500",
+            "--loglevel", "info"
         ).redirectErrorStream(true).start()
         streamOutputToLog("TUN2SOCKS", tun2socksProcess!!)
     }
