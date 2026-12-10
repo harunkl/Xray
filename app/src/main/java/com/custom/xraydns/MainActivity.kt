@@ -1,12 +1,11 @@
 package com.custom.xraydns
 
 import android.app.Activity
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
+import android.content.*
+import android.net.TrafficStats
 import android.net.Uri
 import android.net.VpnService
-import android.os.Bundle
+import android.os.*
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
@@ -15,9 +14,18 @@ import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URLDecoder
 
 class MainActivity : AppCompatActivity() {
+
+    private lateinit var btnTabXray: Button
+    private lateinit var btnTabXrayDns: Button
+    private lateinit var panelXrayDns: LinearLayout
+    private lateinit var etDnsResolver: EditText
+    private lateinit var etDnsDomain: EditText
+    private lateinit var etDnsPubkey: EditText
 
     private lateinit var etAccountInput: EditText
     private lateinit var etJsonEditor: EditText
@@ -26,16 +34,53 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bodyJsonEditor: LinearLayout
     private lateinit var accountListContainer: LinearLayout
     private lateinit var tvLogs: TextView
+    private lateinit var scrollLogs: ScrollView
     private lateinit var btnConnect: Button
+    private lateinit var btnPingTest: Button
     private lateinit var tvConnectionStatus: TextView
+    private lateinit var tvTrafficStats: TextView
 
     private val configFile by lazy { File(filesDir, "xray_config.json") }
     private val prefs by lazy { getSharedPreferences("xraydns_prefs", Context.MODE_PRIVATE) }
+
+    private var currentMode = "XRAY" // "XRAY" atau "XRAYDNS"
     private var isConnected = false
+    private var selectedUri = ""
+    private var baseTxBytes = 0L
+    private var baseRxBytes = 0L
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val statsRunnable = object : Runnable {
+        override fun run() {
+            if (isConnected) {
+                val uid = android.os.Process.myUid()
+                val tx = (TrafficStats.getUidTxBytes(uid) - baseTxBytes).coerceAtLeast(0L)
+                val rx = (TrafficStats.getUidRxBytes(uid) - baseRxBytes).coerceAtLeast(0L)
+                val txMb = String.format("%.2f", tx / (1024.0 * 1024.0))
+                val rxMb = String.format("%.2f", rx / (1024.0 * 1024.0))
+                tvTrafficStats.text = "↑ $txMb MB  ↓ $rxMb MB"
+                handler.postDelayed(this, 1000)
+            }
+        }
+    }
+
+    private val logReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val msg = intent?.getStringExtra("msg") ?: return
+            appendLog(msg)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        btnTabXray = findViewById(R.id.btnTabXray)
+        btnTabXrayDns = findViewById(R.id.btnTabXrayDns)
+        panelXrayDns = findViewById(R.id.panelXrayDns)
+        etDnsResolver = findViewById(R.id.etDnsResolver)
+        etDnsDomain = findViewById(R.id.etDnsDomain)
+        etDnsPubkey = findViewById(R.id.etDnsPubkey)
 
         etAccountInput = findViewById(R.id.etAccountInput)
         etJsonEditor = findViewById(R.id.etJsonEditor)
@@ -44,22 +89,24 @@ class MainActivity : AppCompatActivity() {
         bodyJsonEditor = findViewById(R.id.bodyJsonEditor)
         accountListContainer = findViewById(R.id.accountListContainer)
         tvLogs = findViewById(R.id.tvLogs)
+        scrollLogs = findViewById(R.id.scrollLogs)
         btnConnect = findViewById(R.id.btnConnect)
+        btnPingTest = findViewById(R.id.btnPingTest)
         tvConnectionStatus = findViewById(R.id.tvConnectionStatus)
+        tvTrafficStats = findViewById(R.id.tvTrafficStats)
 
+        // Muat setting SlowDNS tersimpan
+        etDnsResolver.setText(prefs.getString("dns_resolver", "8.8.8.8:53"))
+        etDnsDomain.setText(prefs.getString("dns_domain", ""))
+        etDnsPubkey.setText(prefs.getString("dns_pubkey", ""))
+
+        setupTabs()
         setupJsonEditor()
         loadSavedAccounts()
 
-        // Muat config yang ada atau default dari akun Zoom jika belum ada
-        if (configFile.exists()) {
-            etJsonEditor.setText(configFile.readText())
-        } else {
-            val defaultUri = "vless://e5522d0f-a427-4d81-8ea5-4428abd53016@support.zoom.us:443?type=ws&security=tls&host=support.zoom.us.sg3.natss.my.id&sni=support.zoom.us.sg3.natss.my.id&path=%2Fvless&fp=chrome#Zoom"
-            val json = parseVlessToXrayJson(defaultUri)
-            configFile.writeText(json)
-            etJsonEditor.setText(json)
+        findViewById<TextView>(R.id.btnClearLog).setOnClickListener {
+            tvLogs.text = ""
         }
-        updateLineNumbers()
 
         findViewById<Button>(R.id.btnPaste).setOnClickListener {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -71,20 +118,41 @@ class MainActivity : AppCompatActivity() {
             val rawUri = etAccountInput.text.toString().trim()
             if (rawUri.startsWith("vless://")) {
                 saveAccount(rawUri)
-                val generatedJson = parseVlessToXrayJson(rawUri)
-                etJsonEditor.setText(generatedJson)
-                configFile.writeText(generatedJson)
-                updateLineNumbers()
+                selectedUri = rawUri
+                regenerateJsonFromSelected()
                 etAccountInput.text.clear()
-                Toast.makeText(this, "Akun disimpan & JSON diperbarui", Toast.LENGTH_SHORT).show()
+                appendLog("[UI] Akun berhasil disimpan & JSON diperbarui.")
             } else {
                 Toast.makeText(this, "Masukkan link vless:// yang valid", Toast.LENGTH_SHORT).show()
             }
         }
 
+        btnPingTest.setOnClickListener {
+            if (selectedUri.isEmpty()) return@setOnClickListener
+            val uri = Uri.parse(selectedUri)
+            val host = uri.host ?: return@setOnClickListener
+            val port = if (uri.port != -1) uri.port else 443
+            btnPingTest.text = "⚡ Ping / Handshake Test • Menguji..."
+            Thread {
+                val start = System.currentTimeMillis()
+                val res = try {
+                    val socket = Socket()
+                    socket.connect(InetSocketAddress(host, port), 3000)
+                    socket.close()
+                    "Respon: ${System.currentTimeMillis() - start} ms"
+                } catch (e: Exception) {
+                    "Gagal: ${e.message}"
+                }
+                runOnUiThread {
+                    btnPingTest.text = "⚡ Ping / Handshake Test • $res"
+                    appendLog("[PING] $host:$port -> $res")
+                }
+            }.start()
+        }
+
         btnConnect.setOnClickListener {
             if (!isConnected) {
-                // Pastikan hasil editan JSON terakhir tersimpan sebelum connect
+                saveDnsPrefs()
                 if (!saveEditorToConfigFile()) return@setOnClickListener
                 val vpnIntent = VpnService.prepare(this)
                 if (vpnIntent != null) {
@@ -96,6 +164,61 @@ class MainActivity : AppCompatActivity() {
                 stopXrayVpn()
             }
         }
+
+        // Daftarkan penerima log
+        val filter = IntentFilter("com.custom.xraydns.LOG")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(logReceiver, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(logReceiver, filter)
+        }
+    }
+
+    private fun setupTabs() {
+        btnTabXray.setOnClickListener {
+            switchMode("XRAY")
+        }
+        btnTabXrayDns.setOnClickListener {
+            switchMode("XRAYDNS")
+        }
+    }
+
+    private fun switchMode(mode: String) {
+        currentMode = mode
+        if (mode == "XRAY") {
+            btnTabXray.setBackgroundColor(0xFF1F6FEB.toInt())
+            btnTabXray.setTextColor(0xFFFFFFFF.toInt())
+            btnTabXrayDns.setBackgroundColor(0xFF0D1117.toInt())
+            btnTabXrayDns.setTextColor(0xFF8B949E.toInt())
+            panelXrayDns.visibility = View.GONE
+            appendLog("[MODE] Beralih ke mode Xray Standar")
+        } else {
+            btnTabXrayDns.setBackgroundColor(0xFF1F6FEB.toInt())
+            btnTabXrayDns.setTextColor(0xFFFFFFFF.toInt())
+            btnTabXray.setBackgroundColor(0xFF0D1117.toInt())
+            btnTabXray.setTextColor(0xFF8B949E.toInt())
+            panelXrayDns.visibility = View.VISIBLE
+            appendLog("[MODE] Beralih ke mode XrayDNS (SlowDNS + Xray)")
+        }
+        if (selectedUri.isNotEmpty()) {
+            regenerateJsonFromSelected()
+        }
+    }
+
+    private fun saveDnsPrefs() {
+        prefs.edit()
+            .putString("dns_resolver", etDnsResolver.text.toString().trim())
+            .putString("dns_domain", etDnsDomain.text.toString().trim())
+            .putString("dns_pubkey", etDnsPubkey.text.toString().trim())
+            .apply()
+    }
+
+    private fun regenerateJsonFromSelected() {
+        if (selectedUri.isEmpty()) return
+        val json = parseVlessToXrayJson(selectedUri, currentMode == "XRAYDNS")
+        etJsonEditor.setText(json)
+        configFile.writeText(json)
+        updateLineNumbers()
     }
 
     private fun setupJsonEditor() {
@@ -125,7 +248,8 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btnSaveJson).setOnClickListener {
             if (saveEditorToConfigFile()) {
-                Toast.makeText(this, "JSON tersimpan ke xray_config.json!", Toast.LENGTH_SHORT).show()
+                appendLog("[JSON] Konfigurasi kustom disimpan.")
+                Toast.makeText(this, "JSON tersimpan!", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -136,7 +260,7 @@ class MainActivity : AppCompatActivity() {
             configFile.writeText(parsed.toString(2))
             true
         } catch (e: Exception) {
-            Toast.makeText(this, "Format JSON tidak valid: ${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "JSON tidak valid: ${e.message}", Toast.LENGTH_LONG).show()
             false
         }
     }
@@ -150,40 +274,45 @@ class MainActivity : AppCompatActivity() {
         tvLineNumbers.text = sb.toString().trimEnd()
     }
 
-    /**
-     * Parser VLESS lengkap: mendukung host, sni, fp, alpn http/1.1, dan anti-loop routing
-     */
-    private fun parseVlessToXrayJson(uriString: String): String {
+    private fun parseVlessToXrayJson(uriString: String, isXrayDnsMode: Boolean): String {
         val uri = Uri.parse(uriString)
         val uuid = uri.userInfo ?: ""
-        val address = uri.host ?: ""
-        val port = if (uri.port != -1) uri.port else 443
+        // Pada mode XrayDNS, koneksi Xray diarahkan ke port lokal DNSTT (127.0.0.1:7000)
+        val address = if (isXrayDnsMode) "127.0.0.1" else (uri.host ?: "")
+        val port = if (isXrayDnsMode) 7000 else (if (uri.port != -1) uri.port else 443)
+
         val network = uri.getQueryParameter("type") ?: "ws"
-        val security = uri.getQueryParameter("security") ?: "tls"
-        val host = uri.getQueryParameter("host") ?: address
+        val security = if (isXrayDnsMode) "none" else (uri.getQueryParameter("security") ?: "tls")
+        val host = uri.getQueryParameter("host") ?: (uri.host ?: "")
         val sni = uri.getQueryParameter("sni") ?: host
         val rawPath = uri.getQueryParameter("path") ?: "/"
         val path = URLDecoder.decode(rawPath, "UTF-8")
         val fp = uri.getQueryParameter("fp") ?: "chrome"
 
         val root = JSONObject()
-        root.put("log", JSONObject().put("loglevel", "warning"))
+        root.put("log", JSONObject().put("loglevel", "info"))
 
-        // Inbounds SOCKS lokal untuk tun2socks
+        // DNS Internal Xray agar resolusi domain melewati proxy
+        root.put("dns", JSONObject().apply {
+            put("servers", JSONArray().put("8.8.8.8").put("1.1.1.1"))
+        })
+
         val socksInbound = JSONObject().apply {
             put("tag", "socks")
             put("port", 10808)
             put("listen", "127.0.0.1")
             put("protocol", "socks")
             put("settings", JSONObject().put("auth", "noauth").put("udp", true))
+            put("sniffing", JSONObject().apply {
+                put("enabled", true)
+                put("destOverride", JSONArray().put("http").put("tls"))
+            })
         }
         root.put("inbounds", JSONArray().put(socksInbound))
 
-        // Outbound VLESS Proxy
         val userObj = JSONObject().apply {
             put("id", uuid)
             put("encryption", "none")
-            put("flow", "")
         }
         val vnextObj = JSONObject().apply {
             put("address", address)
@@ -196,7 +325,7 @@ class MainActivity : AppCompatActivity() {
             if (security == "tls") {
                 put("tlsSettings", JSONObject().apply {
                     put("serverName", sni)
-                    put("allowInsecure", false)
+                    put("allowInsecure", true)
                     put("fingerprint", fp)
                     put("alpn", JSONArray().put("http/1.1"))
                 })
@@ -218,23 +347,33 @@ class MainActivity : AppCompatActivity() {
         val outbounds = JSONArray()
             .put(proxyOutbound)
             .put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
-            .put(JSONObject().put("tag", "block").put("protocol", "blackhole"))
+            .put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
         root.put("outbounds", outbounds)
 
-        // Routing Bypass agar domain server/bug tidak berputar di TUN (anti 0,00 MB download)
-        val bypassDomains = JSONArray().apply {
-            put(address)
-            if (sni != address) put(sni)
-            if (host != address && host != sni) put(host)
-        }
-        val routingRule = JSONObject().apply {
+        // Routing: arahkan port 53 ke dns-out dan bypass domain server/bug ke direct
+        val rules = JSONArray()
+        rules.put(JSONObject().apply {
             put("type", "field")
-            put("domain", bypassDomains)
-            put("outboundTag", "direct")
+            put("port", 53)
+            put("network", "udp")
+            put("outboundTag", "dns-out")
+        })
+        if (!isXrayDnsMode) {
+            val bypassDomains = JSONArray().apply {
+                if (!uri.host.isNullOrEmpty()) put(uri.host)
+                if (sni.isNotEmpty() && sni != uri.host) put(sni)
+                if (host.isNotEmpty() && host != uri.host && host != sni) put(host)
+            }
+            rules.put(JSONObject().apply {
+                put("type", "field")
+                put("domain", bypassDomains)
+                put("outboundTag", "direct")
+            })
         }
+
         root.put("routing", JSONObject().apply {
             put("domainStrategy", "AsIs")
-            put("rules", JSONArray().put(routingRule))
+            put("rules", rules)
         })
 
         return root.toString(2)
@@ -249,9 +388,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadSavedAccounts() {
         accountListContainer.removeAllViews()
-        val list = JSONArray(prefs.getString("saved_accounts", "[]"))
+        var list = JSONArray(prefs.getString("saved_accounts", "[]"))
+        if (list.length() == 0) {
+            val defaultUri = "vless://e5522d0f-a427-4d81-8ea5-4428abd53016@support.zoom.us:443?type=ws&security=tls&host=support.zoom.us.sg3.natss.my.id&sni=support.zoom.us.sg3.natss.my.id&path=%2Fvless&fp=chrome#Zoom"
+            list.put(defaultUri)
+            prefs.edit().putString("saved_accounts", list.toString()).apply()
+        }
+
         for (i in 0 until list.length()) {
             val uriStr = list.getString(i)
+            if (i == 0 && selectedUri.isEmpty()) {
+                selectedUri = uriStr
+                regenerateJsonFromSelected()
+            }
             val label = Uri.parse(uriStr).fragment ?: "Akun #${i + 1}"
             val itemBtn = Button(this).apply {
                 text = "✓ $label [VLESS]"
@@ -259,14 +408,19 @@ class MainActivity : AppCompatActivity() {
                 setBackgroundColor(0xFF161B22.toInt())
                 setTextColor(0xFFE6EDF3.toInt())
                 setOnClickListener {
-                    val json = parseVlessToXrayJson(uriStr)
-                    etJsonEditor.setText(json)
-                    configFile.writeText(json)
-                    updateLineNumbers()
-                    Toast.makeText(context, "Dipilih: $label", Toast.LENGTH_SHORT).show()
+                    selectedUri = uriStr
+                    regenerateJsonFromSelected()
+                    appendLog("[AKUN] Memilih: $label")
                 }
             }
             accountListContainer.addView(itemBtn)
+        }
+    }
+
+    private fun appendLog(text: String) {
+        runOnUiThread {
+            tvLogs.append("$text\n")
+            scrollLogs.post { scrollLogs.fullScroll(View.FOCUS_DOWN) }
         }
     }
 
@@ -280,12 +434,22 @@ class MainActivity : AppCompatActivity() {
     private fun startXrayVpn() {
         val intent = Intent(this, DnsVpnService::class.java).apply {
             action = "START"
+            putExtra("MODE", currentMode)
+            putExtra("DNS_RESOLVER", etDnsResolver.text.toString().trim())
+            putExtra("DNS_DOMAIN", etDnsDomain.text.toString().trim())
+            putExtra("DNS_PUBKEY", etDnsPubkey.text.toString().trim())
         }
         startService(intent)
         isConnected = true
+
+        val uid = android.os.Process.myUid()
+        baseTxBytes = TrafficStats.getUidTxBytes(uid)
+        baseRxBytes = TrafficStats.getUidRxBytes(uid)
+        handler.post(statsRunnable)
+
         btnConnect.text = "DISCONNECT"
         btnConnect.setBackgroundColor(0xFFDA3633.toInt())
-        tvConnectionStatus.text = "■ CONNECTED • Xray"
+        tvConnectionStatus.text = "■ CONNECTED • $currentMode"
     }
 
     private fun stopXrayVpn() {
@@ -294,8 +458,16 @@ class MainActivity : AppCompatActivity() {
         }
         startService(intent)
         isConnected = false
+        handler.removeCallbacks(statsRunnable)
+
         btnConnect.text = "CONNECT"
         btnConnect.setBackgroundColor(0xFF238636.toInt())
         tvConnectionStatus.text = "■ DISCONNECTED"
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(logReceiver)
+        handler.removeCallbacks(statsRunnable)
+        super.onDestroy()
     }
 }
