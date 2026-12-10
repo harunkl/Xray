@@ -65,39 +65,38 @@ class DnsVpnService : VpnService() {
     ) {
         try {
             val mtu = mtuStr.toIntOrNull() ?: 1232
-            // 1. Jalankan dnstt & xray core
             coreManager.startCore(isXrayDns, dns, ns, pubKey, mtuStr, xrayJson)
 
-            // 2. Bangun interface TUN Android
             val builder = Builder()
                 .setSession("XrayDNS")
                 .setMtu(mtu)
                 .addAddress("10.0.0.2", 24)
                 .addRoute("0.0.0.0", 0)
-                .addDnsServer("1.1.1.1")
-                .addDisallowedApplication(packageName) // Cegah looping trafik
+                .addDnsServer("8.8.8.8")
+                .addDisallowedApplication(packageName)
 
             vpnInterface = builder.establish()
             val fd = vpnInterface?.fd ?: throw IllegalStateException("Gagal membuat TUN interface")
 
-            // 3. Buat konfigurasi YAML untuk hev-socks5-tunnel (libtun2socks.so)
-            val tunConfig = File(filesDir, "tun2socks.yml")
-            tunConfig.writeText(
-                """
-                tunnel:
-                  mtu: $mtu
-                socks5:
-                  port: 10808
-                  address: 127.0.0.1
-                  udp: 'udp'
-                """.trimIndent()
-            )
-
-            // 4. Jalankan tun2socks dengan meneruskan file descriptor TUN
             val tunBin = File(applicationInfo.nativeLibraryDir, "libtun2socks.so").absolutePath
-            val pb = ProcessBuilder(tunBin, tunConfig.absolutePath, "-f", "/proc/self/fd/$fd")
+            val pb = ProcessBuilder(
+                tunBin,
+                "-device", "fd://$fd",
+                "-proxy", "socks5://127.0.0.1:10808",
+                "-mtu", mtu.toString(),
+                "-loglevel", "warning"
+            )
             pb.redirectErrorStream(true)
-            tunProcess = pb.start()
+            val proc = pb.start()
+            tunProcess = proc
+
+            Thread {
+                try {
+                    proc.inputStream.bufferedReader().useLines { lines ->
+                        lines.forEach { line -> appendLog("[TUN] $line") }
+                    }
+                } catch (_: Exception) {}
+            }.start()
 
             isRunning = true
             startTimeMillis = System.currentTimeMillis()
