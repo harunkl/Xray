@@ -25,11 +25,12 @@ jobs:
 
       - name: Download & Compile Native Cores (arm64-v8a)
         run: |
+          set -e
           mkdir -p app/src/main/jniLibs/arm64-v8a
           
           # 1. Unduh Xray-core Android arm64
-          wget -q https://github.com/XTLS/Xray-core/releases/latest/download/Xray-android-arm64-v8a.zip
-          unzip -q Xray-android-arm64-v8a.zip xray
+          curl -fL -o Xray.zip https://github.com/XTLS/Xray-core/releases/latest/download/Xray-android-arm64-v8a.zip
+          unzip -o Xray.zip xray
           mv xray app/src/main/jniLibs/arm64-v8a/libxray.so
           chmod +x app/src/main/jniLibs/arm64-v8a/libxray.so
 
@@ -39,11 +40,11 @@ jobs:
           GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -ldflags="-s -w" -o ../../app/src/main/jniLibs/arm64-v8a/libdnstt.so .
           cd ../..
 
-          # 3. Unduh tun2socks (xjasonlyu/tun2socks) Android arm64
-          wget -q https://github.com/xjasonlyu/tun2socks/releases/latest/download/tun2socks-android-arm64.zip
-          unzip -q tun2socks-android-arm64.zip
-          mv tun2socks-android-arm64 app/src/main/jniLibs/arm64-v8a/libtun2socks.so
-          chmod +x app/src/main/jniLibs/arm64-v8a/libtun2socks.so
+          # 3. Compile tun2socks langsung dari source untuk Android arm64
+          git clone --depth 1 https://github.com/xjasonlyu/tun2socks.git
+          cd tun2socks
+          GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -ldflags="-s -w" -o ../app/src/main/jniLibs/arm64-v8a/libtun2socks.so .
+          cd ..
 
       - name: Setup Gradle 8.5
         uses: gradle/actions/setup-gradle@v4
