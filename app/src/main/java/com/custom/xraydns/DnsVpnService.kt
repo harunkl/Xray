@@ -1,8 +1,13 @@
 package com.custom.xraydns
 
 import android.content.Intent
+import android.net.LocalServerSocket
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
+import android.system.Os
+import android.system.OsConstants
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
@@ -45,7 +50,7 @@ class DnsVpnService : VpnService() {
             return
         }
 
-        // 1. Jika mode XRAYDNS, jalankan DNSTT client di port 127.0.0.1:7000
+        // 1. Mode XRAYDNS: Jalankan DNSTT client di port 127.0.0.1:7000
         if (mode == "XRAYDNS") {
             if (domain.isEmpty() || pubkey.isEmpty()) {
                 sendLog("[ERROR] Nameserver Domain & Public Key wajib diisi di mode XrayDNS!")
@@ -70,10 +75,9 @@ class DnsVpnService : VpnService() {
             .start()
         streamOutputToLog("XRAY", xrayProcess!!)
 
-        // Beri waktu 300ms agar port 127.0.0.1:10808 siap sebelum tun2socks masuk
         Thread.sleep(300)
 
-        // 3. Bangun antarmuka VPN TUN (IPv4)
+        // 3. Bangun antarmuka VPN TUN
         val builder = Builder()
             .setSession("XrayDNS")
             .setMtu(1500)
@@ -94,10 +98,19 @@ class DnsVpnService : VpnService() {
             return
         }
 
+        // Hapus flag FD_CLOEXEC pada FileDescriptor TUN agar tidak ditutup otomatis oleh Android saat execve()
+        val rawFd = vpnInterface!!.fileDescriptor
+        try {
+            val flags = Os.fcntlInt(rawFd, OsConstants.F_GETFD, 0)
+            Os.fcntlInt(rawFd, OsConstants.F_SETFD, flags and OsConstants.FD_CLOEXEC.inv())
+        } catch (e: Exception) {
+            sendLog("[WARN] Gagal clear FD_CLOEXEC: ${e.message}")
+        }
+
         val fd = vpnInterface!!.fd
         sendLog("[TUN] Antarmuka TUN aktif (FD=$fd). Menghubungkan tun2socks...")
 
-        // 4. Jalankan xjasonlyu/tun2socks (UDP DNS otomatis diteruskan ke socks5://127.0.0.1:10808)
+        // 4. Jalankan xjasonlyu/tun2socks (FD tetap terbuka karena FD_CLOEXEC telah dicabut)
         tun2socksProcess = ProcessBuilder(
             tun2socksBin,
             "-d", "fd://$fd",
