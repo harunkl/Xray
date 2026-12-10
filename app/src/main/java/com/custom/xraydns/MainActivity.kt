@@ -43,19 +43,18 @@ class MainActivity : AppCompatActivity() {
     private val configFile by lazy { File(filesDir, "xray_config.json") }
     private val prefs by lazy { getSharedPreferences("xraydns_prefs", Context.MODE_PRIVATE) }
 
-    private var currentMode = "XRAY" // "XRAY" atau "XRAYDNS"
+    private var currentMode = "XRAY"
     private var isConnected = false
     private var selectedUri = ""
-    private var baseTxBytes = 0L
-    private var baseRxBytes = 0L
+    private var baseTotalTx = 0L
+    private var baseTotalRx = 0L
 
     private val handler = Handler(Looper.getMainLooper())
     private val statsRunnable = object : Runnable {
         override fun run() {
             if (isConnected) {
-                val uid = android.os.Process.myUid()
-                val tx = (TrafficStats.getUidTxBytes(uid) - baseTxBytes).coerceAtLeast(0L)
-                val rx = (TrafficStats.getUidRxBytes(uid) - baseRxBytes).coerceAtLeast(0L)
+                val tx = (TrafficStats.getTotalTxBytes() - baseTotalTx).coerceAtLeast(0L)
+                val rx = (TrafficStats.getTotalRxBytes() - baseTotalRx).coerceAtLeast(0L)
                 val txMb = String.format("%.2f", tx / (1024.0 * 1024.0))
                 val rxMb = String.format("%.2f", rx / (1024.0 * 1024.0))
                 tvTrafficStats.text = "↑ $txMb MB  ↓ $rxMb MB"
@@ -95,7 +94,6 @@ class MainActivity : AppCompatActivity() {
         tvConnectionStatus = findViewById(R.id.tvConnectionStatus)
         tvTrafficStats = findViewById(R.id.tvTrafficStats)
 
-        // Muat setting SlowDNS tersimpan
         etDnsResolver.setText(prefs.getString("dns_resolver", "8.8.8.8:53"))
         etDnsDomain.setText(prefs.getString("dns_domain", ""))
         etDnsPubkey.setText(prefs.getString("dns_pubkey", ""))
@@ -121,7 +119,7 @@ class MainActivity : AppCompatActivity() {
                 selectedUri = rawUri
                 regenerateJsonFromSelected()
                 etAccountInput.text.clear()
-                appendLog("[UI] Akun berhasil disimpan & JSON diperbarui.")
+                appendLog("[UI] Akun disimpan & JSON diperbarui.")
             } else {
                 Toast.makeText(this, "Masukkan link vless:// yang valid", Toast.LENGTH_SHORT).show()
             }
@@ -174,12 +172,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupTabs() {
-        btnTabXray.setOnClickListener {
-            switchMode("XRAY")
-        }
-        btnTabXrayDns.setOnClickListener {
-            switchMode("XRAYDNS")
-        }
+        btnTabXray.setOnClickListener { switchMode("XRAY") }
+        btnTabXrayDns.setOnClickListener { switchMode("XRAYDNS") }
     }
 
     private fun switchMode(mode: String) {
@@ -274,7 +268,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Parser VLESS kompatibel dengan Xray 26.11.9 (tanpa allowInsecure yang sudah dihapus)
+     * Konfigurasi Xray 26.11.9:
+     * - Inbound SOCKS (10808) + Inbound DNS dokodemo-door (10853)
+     * - Independent wsSettings.host (sesuai standar Xray 26.x)
+     * - Routing DNS terowongan penuh via proxy agar internet tidak macet DNS
      */
     private fun parseVlessToXrayJson(uriString: String, isXrayDnsMode: Boolean): String {
         val uri = Uri.parse(uriString)
@@ -291,24 +288,41 @@ class MainActivity : AppCompatActivity() {
         val fp = uri.getQueryParameter("fp") ?: "chrome"
 
         val root = JSONObject()
-        root.put("log", JSONObject().put("loglevel", "info"))
+        root.put("log", JSONObject().put("loglevel", "warning"))
 
+        // DNS server lewat proxy
         root.put("dns", JSONObject().apply {
             put("servers", JSONArray().put("8.8.8.8").put("1.1.1.1"))
+            put("queryStrategy", "UseIPv4")
         })
 
+        // 1. SOCKS5 Inbound untuk trafik TCP/UDP dari tun2socks
         val socksInbound = JSONObject().apply {
-            put("tag", "socks")
+            put("tag", "socks-in")
             put("port", 10808)
             put("listen", "127.0.0.1")
             put("protocol", "socks")
             put("settings", JSONObject().put("auth", "noauth").put("udp", true))
             put("sniffing", JSONObject().apply {
                 put("enabled", true)
-                put("destOverride", JSONArray().put("http").put("tls"))
+                put("destOverride", JSONArray().put("http").put("tls").put("quic"))
             })
         }
-        root.put("inbounds", JSONArray().put(socksInbound))
+
+        // 2. DNS Inbound (dokodemo-door) pada port 10853 untuk menangani semua query DNS
+        val dnsInbound = JSONObject().apply {
+            put("tag", "dns-in")
+            put("port", 10853)
+            put("listen", "127.0.0.1")
+            put("protocol", "dokodemo-door")
+            put("settings", JSONObject().apply {
+                put("address", "8.8.8.8")
+                put("port", 53)
+                put("network", "tcp,udp")
+            })
+        }
+
+        root.put("inbounds", JSONArray().put(socksInbound).put(dnsInbound))
 
         val userObj = JSONObject().apply {
             put("id", uuid)
@@ -332,7 +346,7 @@ class MainActivity : AppCompatActivity() {
             if (network == "ws") {
                 put("wsSettings", JSONObject().apply {
                     put("path", path)
-                    put("headers", JSONObject().put("Host", host))
+                    put("host", host) // Standar baru Xray 26.11.9
                 })
             }
         }
@@ -349,28 +363,28 @@ class MainActivity : AppCompatActivity() {
             .put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
         root.put("outbounds", outbounds)
 
+        // Routing:
+        // - Paket masuk dari dns-in atau port 53 diproses oleh dns-out
+        // - Semua trafik lainnya wajib melewati proxy
         val rules = JSONArray()
         rules.put(JSONObject().apply {
             put("type", "field")
-            put("port", 53)
-            put("network", "udp")
+            put("inboundTag", JSONArray().put("dns-in"))
             put("outboundTag", "dns-out")
         })
-        if (!isXrayDnsMode) {
-            val bypassDomains = JSONArray().apply {
-                if (!uri.host.isNullOrEmpty()) put(uri.host)
-                if (sni.isNotEmpty() && sni != uri.host) put(sni)
-                if (host.isNotEmpty() && host != uri.host && host != sni) put(host)
-            }
-            rules.put(JSONObject().apply {
-                put("type", "field")
-                put("domain", bypassDomains)
-                put("outboundTag", "direct")
-            })
-        }
+        rules.put(JSONObject().apply {
+            put("type", "field")
+            put("port", 53)
+            put("outboundTag", "dns-out")
+        })
+        rules.put(JSONObject().apply {
+            put("type", "field")
+            put("ip", JSONArray().put("geoip:private"))
+            put("outboundTag", "direct")
+        })
 
         root.put("routing", JSONObject().apply {
-            put("domainStrategy", "AsIs")
+            put("domainStrategy", "IPIfNonMatch")
             put("rules", rules)
         })
 
@@ -440,9 +454,8 @@ class MainActivity : AppCompatActivity() {
         startService(intent)
         isConnected = true
 
-        val uid = android.os.Process.myUid()
-        baseTxBytes = TrafficStats.getUidTxBytes(uid)
-        baseRxBytes = TrafficStats.getUidRxBytes(uid)
+        baseTotalTx = TrafficStats.getTotalTxBytes()
+        baseTotalRx = TrafficStats.getTotalRxBytes()
         handler.post(statsRunnable)
 
         btnConnect.text = "DISCONNECT"
