@@ -3,41 +3,74 @@ package com.custom.xraydns
 import android.content.Intent
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
+import java.io.BufferedReader
 import java.io.File
+import java.io.InputStreamReader
 
 class DnsVpnService : VpnService() {
 
     private var vpnInterface: ParcelFileDescriptor? = null
+    private var dnsttProcess: Process? = null
     private var xrayProcess: Process? = null
     private var tun2socksProcess: Process? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "STOP") {
+            sendLog("[VPN] Menghentikan layanan...")
             stopVpn()
             stopSelf()
             return START_NOT_STICKY
         }
 
-        startVpn()
+        val mode = intent?.getStringExtra("MODE") ?: "XRAY"
+        val resolver = intent?.getStringExtra("DNS_RESOLVER") ?: "8.8.8.8:53"
+        val domain = intent?.getStringExtra("DNS_DOMAIN") ?: ""
+        val pubkey = intent?.getStringExtra("DNS_PUBKEY") ?: ""
+
+        startVpn(mode, resolver, domain, pubkey)
         return START_STICKY
     }
 
-    private fun startVpn() {
+    private fun startVpn(mode: String, resolver: String, domain: String, pubkey: String) {
         stopVpn()
 
         val nativeDir = applicationInfo.nativeLibraryDir
+        val dnsttBin = File(nativeDir, "libdnstt.so").absolutePath
         val xrayBin = File(nativeDir, "libxray.so").absolutePath
         val tun2socksBin = File(nativeDir, "libtun2socks.so").absolutePath
         val configFile = File(filesDir, "xray_config.json")
 
-        if (!configFile.exists()) return
+        if (!configFile.exists()) {
+            sendLog("[ERROR] File xray_config.json tidak ditemukan!")
+            return
+        }
 
-        // 1. Jalankan core Xray menggunakan file xray_config.json dari Editor JSON
+        // 1. Jika mode XRAYDNS, jalankan DNSTT client terlebih dahulu di port 127.0.0.1:7000
+        if (mode == "XRAYDNS") {
+            if (domain.isEmpty() || pubkey.isEmpty()) {
+                sendLog("[ERROR] Nameserver Domain & Public Key wajib diisi di mode XrayDNS!")
+                return
+            }
+            sendLog("[DNSTT] Menjalankan tunnel DNS ke $resolver ($domain)...")
+            dnsttProcess = ProcessBuilder(
+                dnsttBin,
+                "-udp", resolver,
+                "-pubkey", pubkey,
+                domain,
+                "127.0.0.1:7000"
+            ).redirectErrorStream(true).start()
+            streamOutputToLog("DNSTT", dnsttProcess!!)
+            Thread.sleep(600)
+        }
+
+        // 2. Jalankan Xray Core
+        sendLog("[XRAY] Memulai Xray-core...")
         xrayProcess = ProcessBuilder(xrayBin, "run", "-c", configFile.absolutePath)
             .redirectErrorStream(true)
             .start()
+        streamOutputToLog("XRAY", xrayProcess!!)
 
-        // 2. Bangun antarmuka TUN & kecualikan aplikasi ini sendiri agar tidak loop
+        // 3. Bangun antarmuka VPN TUN
         val builder = Builder()
             .setSession("XrayDNS")
             .setMtu(1500)
@@ -48,27 +81,58 @@ class DnsVpnService : VpnService() {
 
         try {
             builder.addDisallowedApplication(packageName)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            sendLog("[WARN] Gagal exclude package: ${e.message}")
         }
 
-        vpnInterface = builder.establish() ?: return
-        val fd = vpnInterface!!.fd
+        vpnInterface = builder.establish()
+        if (vpnInterface == null) {
+            sendLog("[ERROR] Gagal membuat antarmuka TUN VPN.")
+            return
+        }
 
-        // 3. Hubungkan TUN FD ke SOCKS5 lokal Xray (127.0.0.1:10808)
+        val fd = vpnInterface!!.fd
+        sendLog("[TUN] Antarmuka TUN aktif (FD=$fd). Menghubungkan tun2socks...")
+
+        // 4. Jalankan tun2socks (mendukung argumen standar xjasonlyu/tun2socks)
         tun2socksProcess = ProcessBuilder(
             tun2socksBin,
             "-device", "fd://$fd",
             "-proxy", "socks5://127.0.0.1:10808",
-            "-loglevel", "warning"
+            "-loglevel", "info"
         ).redirectErrorStream(true).start()
+        streamOutputToLog("TUN2SOCKS", tun2socksProcess!!)
+    }
+
+    private fun streamOutputToLog(tag: String, process: Process) {
+        Thread {
+            try {
+                val reader = BufferedReader(InputStreamReader(process.inputStream))
+                var line: String?
+                while (reader.readLine().also { line = it } != null) {
+                    sendLog("[$tag] $line")
+                }
+            } catch (_: Exception) {
+            }
+        }.start()
+    }
+
+    private fun sendLog(message: String) {
+        val intent = Intent("com.custom.xraydns.LOG").apply {
+            setPackage(packageName)
+            putExtra("msg", message)
+        }
+        sendBroadcast(intent)
     }
 
     private fun stopVpn() {
         try { tun2socksProcess?.destroy() } catch (_: Exception) {}
         try { xrayProcess?.destroy() } catch (_: Exception) {}
+        try { dnsttProcess?.destroy() } catch (_: Exception) {}
         try { vpnInterface?.close() } catch (_: Exception) {}
         tun2socksProcess = null
         xrayProcess = null
+        dnsttProcess = null
         vpnInterface = null
     }
 
