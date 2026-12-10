@@ -2,12 +2,14 @@ package com.custom.xraydns
 
 import android.app.Activity
 import android.content.*
+import android.graphics.Typeface
 import android.net.TrafficStats
 import android.net.Uri
 import android.net.VpnService
 import android.os.*
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
@@ -98,6 +100,8 @@ class MainActivity : AppCompatActivity() {
         etDnsDomain.setText(prefs.getString("dns_domain", ""))
         etDnsPubkey.setText(prefs.getString("dns_pubkey", ""))
 
+        selectedUri = prefs.getString("selected_uri", "") ?: ""
+
         setupTabs()
         setupJsonEditor()
         loadSavedAccounts()
@@ -112,14 +116,21 @@ class MainActivity : AppCompatActivity() {
             etAccountInput.setText(text)
         }
 
+        // Memecah input per baris agar menempel 2 atau lebih akun sekaligus tersimpan terpisah
         findViewById<Button>(R.id.btnSaveAccount).setOnClickListener {
-            val rawUri = etAccountInput.text.toString().trim()
-            if (rawUri.startsWith("vless://")) {
-                saveAccount(rawUri)
-                selectedUri = rawUri
+            val rawText = etAccountInput.text.toString().trim()
+            val lines = rawText.lines()
+                .map { it.trim() }
+                .filter { it.startsWith("vless://") || it.startsWith("vmess://") || it.startsWith("trojan://") }
+
+            if (lines.isNotEmpty()) {
+                saveAccountsBatch(lines)
+                selectedUri = lines.last()
+                prefs.edit().putString("selected_uri", selectedUri).apply()
                 regenerateJsonFromSelected()
+                loadSavedAccounts()
                 etAccountInput.text.clear()
-                appendLog("[UI] Akun disimpan & JSON diperbarui.")
+                appendLog("[UI] ${lines.size} akun berhasil disimpan terpisah.")
             } else {
                 Toast.makeText(this, "Masukkan link vless:// yang valid", Toast.LENGTH_SHORT).show()
             }
@@ -268,10 +279,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Konfigurasi Xray 26.11.9:
-     * - Inbound SOCKS (10808) + Inbound DNS dokodemo-door (10853)
-     * - Independent wsSettings.host (sesuai standar Xray 26.x)
-     * - Routing DNS terowongan penuh via proxy agar internet tidak macet DNS
+     * Parser VLESS tanpa geoip.dat (menggunakan CIDR lokal eksplisit)
      */
     private fun parseVlessToXrayJson(uriString: String, isXrayDnsMode: Boolean): String {
         val uri = Uri.parse(uriString)
@@ -290,13 +298,11 @@ class MainActivity : AppCompatActivity() {
         val root = JSONObject()
         root.put("log", JSONObject().put("loglevel", "warning"))
 
-        // DNS server lewat proxy
         root.put("dns", JSONObject().apply {
             put("servers", JSONArray().put("8.8.8.8").put("1.1.1.1"))
             put("queryStrategy", "UseIPv4")
         })
 
-        // 1. SOCKS5 Inbound untuk trafik TCP/UDP dari tun2socks
         val socksInbound = JSONObject().apply {
             put("tag", "socks-in")
             put("port", 10808)
@@ -309,7 +315,6 @@ class MainActivity : AppCompatActivity() {
             })
         }
 
-        // 2. DNS Inbound (dokodemo-door) pada port 10853 untuk menangani semua query DNS
         val dnsInbound = JSONObject().apply {
             put("tag", "dns-in")
             put("port", 10853)
@@ -346,7 +351,7 @@ class MainActivity : AppCompatActivity() {
             if (network == "ws") {
                 put("wsSettings", JSONObject().apply {
                     put("path", path)
-                    put("host", host) // Standar baru Xray 26.11.9
+                    put("host", host)
                 })
             }
         }
@@ -363,9 +368,13 @@ class MainActivity : AppCompatActivity() {
             .put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
         root.put("outbounds", outbounds)
 
-        // Routing:
-        // - Paket masuk dari dns-in atau port 53 diproses oleh dns-out
-        // - Semua trafik lainnya wajib melewati proxy
+        // Gunakan CIDR eksplisit agar tidak membutuhkan file geoip.dat
+        val privateCidrs = JSONArray()
+            .put("127.0.0.0/8")
+            .put("10.0.0.0/8")
+            .put("172.16.0.0/12")
+            .put("192.168.0.0/16")
+
         val rules = JSONArray()
         rules.put(JSONObject().apply {
             put("type", "field")
@@ -379,22 +388,43 @@ class MainActivity : AppCompatActivity() {
         })
         rules.put(JSONObject().apply {
             put("type", "field")
-            put("ip", JSONArray().put("geoip:private"))
+            put("ip", privateCidrs)
             put("outboundTag", "direct")
         })
 
         root.put("routing", JSONObject().apply {
-            put("domainStrategy", "IPIfNonMatch")
+            put("domainStrategy", "AsIs")
             put("rules", rules)
         })
 
         return root.toString(2)
     }
 
-    private fun saveAccount(uri: String) {
+    private fun saveAccountsBatch(uris: List<String>) {
         val list = JSONArray(prefs.getString("saved_accounts", "[]"))
-        list.put(uri)
+        for (u in uris) {
+            list.put(u)
+        }
         prefs.edit().putString("saved_accounts", list.toString()).apply()
+    }
+
+    private fun deleteAccountAt(index: Int) {
+        val list = JSONArray(prefs.getString("saved_accounts", "[]"))
+        val newList = JSONArray()
+        var deletedUri = ""
+        for (i in 0 until list.length()) {
+            if (i == index) {
+                deletedUri = list.getString(i)
+            } else {
+                newList.put(list.getString(i))
+            }
+        }
+        prefs.edit().putString("saved_accounts", newList.toString()).apply()
+        if (deletedUri == selectedUri) {
+            selectedUri = if (newList.length() > 0) newList.getString(0) else ""
+            prefs.edit().putString("selected_uri", selectedUri).apply()
+            regenerateJsonFromSelected()
+        }
         loadSavedAccounts()
     }
 
@@ -407,25 +437,74 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putString("saved_accounts", list.toString()).apply()
         }
 
+        if (selectedUri.isEmpty() && list.length() > 0) {
+            selectedUri = list.getString(0)
+            prefs.edit().putString("selected_uri", selectedUri).apply()
+            regenerateJsonFromSelected()
+        }
+
+        val density = resources.displayMetrics.density
+        val marginPx = (8 * density).toInt()
+
         for (i in 0 until list.length()) {
             val uriStr = list.getString(i)
-            if (i == 0 && selectedUri.isEmpty()) {
-                selectedUri = uriStr
-                regenerateJsonFromSelected()
-            }
-            val label = Uri.parse(uriStr).fragment ?: "Akun #${i + 1}"
-            val itemBtn = Button(this).apply {
-                text = "✓ $label [VLESS]"
-                isAllCaps = false
-                setBackgroundColor(0xFF161B22.toInt())
-                setTextColor(0xFFE6EDF3.toInt())
-                setOnClickListener {
-                    selectedUri = uriStr
-                    regenerateJsonFromSelected()
-                    appendLog("[AKUN] Memilih: $label")
+            val isSelected = (uriStr == selectedUri)
+            val parsedUri = Uri.parse(uriStr)
+            val rawLabel = parsedUri.fragment ?: parsedUri.host ?: "Akun #${i + 1}"
+            val label = URLDecoder.decode(rawLabel, "UTF-8")
+
+            // Baris kartu akun terpisah dengan margin bawah
+            val rowLayout = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(if (isSelected) 0xFF1F6FEB.toInt() else 0xFF161B22.toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = marginPx
                 }
             }
-            accountListContainer.addView(itemBtn)
+
+            val selectBtn = Button(this).apply {
+                text = if (isSelected) "✓  $label [VLESS]  • AKTIF" else "○  $label [VLESS]"
+                isAllCaps = false
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setPadding((14 * density).toInt(), 0, (8 * density).toInt(), 0)
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                setTextColor(if (isSelected) 0xFFFFFFFF.toInt() else 0xFFC9D1D9.toInt())
+                setTypeface(null, if (isSelected) Typeface.BOLD else Typeface.NORMAL)
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    (46 * density).toInt(),
+                    1f
+                )
+                setOnClickListener {
+                    selectedUri = uriStr
+                    prefs.edit().putString("selected_uri", selectedUri).apply()
+                    regenerateJsonFromSelected()
+                    loadSavedAccounts()
+                    appendLog("[AKUN] Dipilih: $label")
+                }
+            }
+
+            val deleteBtn = Button(this).apply {
+                text = "✕"
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                setTextColor(if (isSelected) 0xFFFFFFFF.toInt() else 0xFF8B949E.toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    (44 * density).toInt(),
+                    (46 * density).toInt()
+                )
+                setOnClickListener {
+                    deleteAccountAt(i)
+                    appendLog("[AKUN] Dihapus: $label")
+                }
+            }
+
+            rowLayout.addView(selectBtn)
+            rowLayout.addView(deleteBtn)
+            accountListContainer.addView(rowLayout)
         }
     }
 
