@@ -10,15 +10,21 @@ import android.net.VpnService
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.View
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import org.json.JSONArray
+import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.Socket
 
 class MainActivity : AppCompatActivity() {
     private var isXrayDnsMode = true
+    private var selectedAccountIndex = -1
+    private val accountList = mutableListOf<Pair<String, String>>() // Pair(Label, URI)
+
     private var baseTxBytes = 0L
     private var baseRxBytes = 0L
     private val handler = Handler(Looper.getMainLooper())
@@ -39,11 +45,6 @@ class MainActivity : AppCompatActivity() {
 
         val prefs = getSharedPreferences("xraydns_prefs", Context.MODE_PRIVATE)
 
-        val tabHome = findViewById<TextView>(R.id.tabHome)
-        val tabLog = findViewById<TextView>(R.id.tabLog)
-        val layoutHome = findViewById<View>(R.id.layoutHome)
-        val layoutLog = findViewById<View>(R.id.layoutLog)
-
         val modeXray = findViewById<TextView>(R.id.modeXray)
         val modeXrayDns = findViewById<TextView>(R.id.modeXrayDns)
         val panelSlowDns = findViewById<View>(R.id.panelSlowDns)
@@ -53,27 +54,84 @@ class MainActivity : AppCompatActivity() {
         val etPublicKey = findViewById<EditText>(R.id.etPublicKey)
         val etMtu = findViewById<EditText>(R.id.etMtu)
         val etXrayUri = findViewById<EditText>(R.id.etXrayUri)
+        val containerAccounts = findViewById<LinearLayout>(R.id.containerSavedAccounts)
 
-        // Muat pengaturan terakhir
+        // Muat pengaturan & daftar akun tersimpan
+        isXrayDnsMode = prefs.getBoolean("isXrayDnsMode", true)
         etDns.setText(prefs.getString("dns", "8.8.8.8"))
         etNameserver.setText(prefs.getString("ns", ""))
         etPublicKey.setText(prefs.getString("pubkey", ""))
         etMtu.setText(prefs.getString("mtu", "1232"))
-        etXrayUri.setText(prefs.getString("uri", ""))
 
-        // Navigasi Tab HOME / LOG
-        tabHome.setOnClickListener {
-            layoutHome.visibility = View.VISIBLE
-            layoutLog.visibility = View.GONE
-            tabHome.setTextColor(Color.WHITE)
-            tabLog.setTextColor(Color.parseColor("#8E92A4"))
+        loadAccountsFromPrefs(prefs)
+        selectedAccountIndex = prefs.getInt("selectedAccountIndex", if (accountList.isNotEmpty()) 0 else -1)
+
+        fun renderAccountList() {
+            containerAccounts.removeAllViews()
+            if (accountList.isEmpty()) {
+                val emptyTv = TextView(this).apply {
+                    text = "Belum ada akun tersimpan."
+                    setTextColor(Color.parseColor("#6C7086"))
+                    textSize = 12f
+                    setPadding(16, 18, 16, 18)
+                    setBackgroundColor(Color.parseColor("#1E202B"))
+                }
+                containerAccounts.addView(emptyTv)
+                return
+            }
+
+            accountList.forEachIndexed { index, (label, uri) ->
+                val isSelected = index == selectedAccountIndex
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(24, 18, 16, 18)
+                    setBackgroundColor(if (isSelected) Color.parseColor("#2E3244") else Color.parseColor("#1E202B"))
+                    val params = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                    params.bottomMargin = 10
+                    layoutParams = params
+                }
+
+                val tvInfo = TextView(this).apply {
+                    val proto = if (uri.startsWith("vmess://")) "VMESS" else "VLESS"
+                    val prefix = if (isSelected) "✓ " else "• "
+                    text = "$prefix$label [$proto]"
+                    setTextColor(if (isSelected) Color.parseColor("#A6E3A1") else Color.parseColor("#CDD6F4"))
+                    textSize = 13f
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+
+                val btnDelete = TextView(this).apply {
+                    text = "✕"
+                    setTextColor(Color.parseColor("#F38BA8"))
+                    textSize = 14f
+                    setPadding(20, 4, 12, 4)
+                    setOnClickListener {
+                        accountList.removeAt(index)
+                        if (selectedAccountIndex >= accountList.size) {
+                            selectedAccountIndex = accountList.size - 1
+                        }
+                        saveAccountsToPrefs(prefs)
+                        renderAccountList()
+                    }
+                }
+
+                row.setOnClickListener {
+                    selectedAccountIndex = index
+                    prefs.edit().putInt("selectedAccountIndex", selectedAccountIndex).apply()
+                    renderAccountList()
+                }
+
+                row.addView(tvInfo)
+                row.addView(btnDelete)
+                containerAccounts.addView(row)
+            }
         }
-        tabLog.setOnClickListener {
-            layoutHome.visibility = View.GONE
-            layoutLog.visibility = View.VISIBLE
-            tabLog.setTextColor(Color.WHITE)
-            tabHome.setTextColor(Color.parseColor("#8E92A4"))
-        }
+
+        renderAccountList()
 
         // Pilihan Mode Xray vs XrayDNS
         fun updateModeUi() {
@@ -90,12 +148,15 @@ class MainActivity : AppCompatActivity() {
                 modeXrayDns.setTextColor(Color.parseColor("#8E92A4"))
                 panelSlowDns.visibility = View.GONE
             }
+            prefs.edit().putBoolean("isXrayDnsMode", isXrayDnsMode).apply()
         }
+        updateModeUi()
+
         modeXray.setOnClickListener { isXrayDnsMode = false; updateModeUi() }
         modeXrayDns.setOnClickListener { isXrayDnsMode = true; updateModeUi() }
 
         // Paste URI dari Clipboard
-        findViewById<Button>(R.id.btnPasteAdd).setOnClickListener {
+        findViewById<Button>(R.id.btnPasteUri).setOnClickListener {
             val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val clipText = cb.primaryClip?.getItemAt(0)?.text?.toString()
             if (!clipText.isNullOrBlank()) {
@@ -103,7 +164,23 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Ping / Handshake Test ke SOCKS lokal / DNS
+        // Simpan Akun ke Daftar
+        findViewById<Button>(R.id.btnSaveAccount).setOnClickListener {
+            val uri = etXrayUri.text.toString().trim()
+            if (!uri.startsWith("vmess://") && !uri.startsWith("vless://")) {
+                Toast.makeText(this, "Masukkan tautan vmess:// atau vless:// yang valid", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val label = XrayConfigBuilder.extractAccountLabel(uri)
+            accountList.add(Pair(label, uri))
+            selectedAccountIndex = accountList.size - 1
+            saveAccountsToPrefs(prefs)
+            etXrayUri.setText("")
+            renderAccountList()
+            Toast.makeText(this, "Akun '$label' disimpan", Toast.LENGTH_SHORT).show()
+        }
+
+        // Ping / Handshake Test
         val btnPingTest = findViewById<TextView>(R.id.btnPingTest)
         btnPingTest.setOnClickListener {
             btnPingTest.text = "⚡ Menguji koneksi..."
@@ -128,22 +205,26 @@ class MainActivity : AppCompatActivity() {
             if (DnsVpnService.isRunning) {
                 startService(Intent(this, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP))
             } else {
-                saveInputs(prefs, etDns, etNameserver, etPublicKey, etMtu, etXrayUri)
+                saveInputs(prefs, etDns, etNameserver, etPublicKey, etMtu)
                 prepareAndStartVpn()
             }
         }
 
         // Tombol Reconnect
         findViewById<Button>(R.id.btnReconnect).setOnClickListener {
-            saveInputs(prefs, etDns, etNameserver, etPublicKey, etMtu, etXrayUri)
+            saveInputs(prefs, etDns, etNameserver, etPublicKey, etMtu)
             startService(Intent(this, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP))
             handler.postDelayed({ prepareAndStartVpn() }, 600)
         }
 
         // Listener Log & Status
         val tvLog = findViewById<TextView>(R.id.tvLogOutput)
+        val scrollLog = findViewById<ScrollView>(R.id.scrollLog)
         DnsVpnService.onLogUpdated = { fullLog ->
-            runOnUiThread { tvLog.text = fullLog }
+            runOnUiThread {
+                tvLog.text = fullLog
+                scrollLog.post { scrollLog.fullScroll(View.FOCUS_DOWN) }
+            }
         }
         DnsVpnService.onStatusChanged = { connected ->
             runOnUiThread { updateConnectionUi(connected) }
@@ -152,16 +233,38 @@ class MainActivity : AppCompatActivity() {
         startStatsUpdater()
     }
 
+    private fun loadAccountsFromPrefs(prefs: android.content.SharedPreferences) {
+        accountList.clear()
+        val raw = prefs.getString("savedAccountsJson", "[]") ?: "[]"
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                accountList.add(Pair(obj.getString("label"), obj.getString("uri")))
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun saveAccountsToPrefs(prefs: android.content.SharedPreferences) {
+        val arr = JSONArray()
+        accountList.forEach { (label, uri) ->
+            arr.put(JSONObject().put("label", label).put("uri", uri))
+        }
+        prefs.edit()
+            .putString("savedAccountsJson", arr.toString())
+            .putInt("selectedAccountIndex", selectedAccountIndex)
+            .apply()
+    }
+
     private fun saveInputs(
         prefs: android.content.SharedPreferences,
-        dns: EditText, ns: EditText, pub: EditText, mtu: EditText, uri: EditText
+        dns: EditText, ns: EditText, pub: EditText, mtu: EditText
     ) {
         prefs.edit()
             .putString("dns", dns.text.toString())
             .putString("ns", ns.text.toString())
             .putString("pubkey", pub.text.toString())
             .putString("mtu", mtu.text.toString())
-            .putString("uri", uri.text.toString())
             .apply()
     }
 
@@ -175,16 +278,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchVpnService() {
+        val etUriText = findViewById<EditText>(R.id.etXrayUri).text.toString().trim()
+        val activeUri = when {
+            selectedAccountIndex in accountList.indices -> accountList[selectedAccountIndex].second
+            etUriText.isNotEmpty() -> etUriText
+            else -> {
+                Toast.makeText(this, "Pilih atau simpan akun Xray terlebih dahulu", Toast.LENGTH_SHORT).show()
+                return
+            }
+        }
+
         val dns = findViewById<EditText>(R.id.etDns).text.toString()
         val ns = findViewById<EditText>(R.id.etNameserver).text.toString()
         val pub = findViewById<EditText>(R.id.etPublicKey).text.toString()
         val mtu = findViewById<EditText>(R.id.etMtu).text.toString()
-        val uri = findViewById<EditText>(R.id.etXrayUri).text.toString()
 
         val xrayJson = try {
-            XrayConfigBuilder.buildFromUri(uri, isXrayDnsMode)
+            XrayConfigBuilder.buildFromUri(activeUri, isXrayDnsMode)
         } catch (e: Exception) {
-            Toast.makeText(this, "URI Xray tidak valid: ${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Akun Xray tidak valid: ${e.message}", Toast.LENGTH_LONG).show()
             return
         }
 
