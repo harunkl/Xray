@@ -116,7 +116,6 @@ class MainActivity : AppCompatActivity() {
             etAccountInput.setText(text)
         }
 
-        // Memecah input per baris agar menempel 2 atau lebih akun sekaligus tersimpan terpisah
         findViewById<Button>(R.id.btnSaveAccount).setOnClickListener {
             val rawText = etAccountInput.text.toString().trim()
             val lines = rawText.lines()
@@ -279,7 +278,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Parser VLESS tanpa geoip.dat (menggunakan CIDR lokal eksplisit)
+     * Parser VLESS dengan FakeDNS (fakedns) agar resolusi DNS di HP instan dan
+     * tidak pernah gagal karena UDP DNS operator yang diblokir.
      */
     private fun parseVlessToXrayJson(uriString: String, isXrayDnsMode: Boolean): String {
         val uri = Uri.parse(uriString)
@@ -296,10 +296,17 @@ class MainActivity : AppCompatActivity() {
         val fp = uri.getQueryParameter("fp") ?: "chrome"
 
         val root = JSONObject()
-        root.put("log", JSONObject().put("loglevel", "warning"))
+        root.put("log", JSONObject().put("loglevel", "info"))
+
+        // FakeDNS: langsung memberikan IP virtual 198.18.x.x untuk semua query DNS,
+        // lalu sniffing Xray mengembalikan nama domain asli di sisi server VLESS!
+        root.put("fakedns", JSONArray().put(JSONObject().apply {
+            put("ipPool", "198.18.0.0/15")
+            put("poolSize", 65535)
+        }))
 
         root.put("dns", JSONObject().apply {
-            put("servers", JSONArray().put("8.8.8.8").put("1.1.1.1"))
+            put("servers", JSONArray().put("fakedns").put("8.8.8.8"))
             put("queryStrategy", "UseIPv4")
         })
 
@@ -311,23 +318,12 @@ class MainActivity : AppCompatActivity() {
             put("settings", JSONObject().put("auth", "noauth").put("udp", true))
             put("sniffing", JSONObject().apply {
                 put("enabled", true)
-                put("destOverride", JSONArray().put("http").put("tls").put("quic"))
+                put("destOverride", JSONArray().put("http").put("tls").put("fakedns"))
+                put("routeOnly", false)
             })
         }
 
-        val dnsInbound = JSONObject().apply {
-            put("tag", "dns-in")
-            put("port", 10853)
-            put("listen", "127.0.0.1")
-            put("protocol", "dokodemo-door")
-            put("settings", JSONObject().apply {
-                put("address", "8.8.8.8")
-                put("port", 53)
-                put("network", "tcp,udp")
-            })
-        }
-
-        root.put("inbounds", JSONArray().put(socksInbound).put(dnsInbound))
+        root.put("inbounds", JSONArray().put(socksInbound))
 
         val userObj = JSONObject().apply {
             put("id", uuid)
@@ -368,27 +364,22 @@ class MainActivity : AppCompatActivity() {
             .put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
         root.put("outbounds", outbounds)
 
-        // Gunakan CIDR eksplisit agar tidak membutuhkan file geoip.dat
-        val privateCidrs = JSONArray()
-            .put("127.0.0.0/8")
-            .put("10.0.0.0/8")
-            .put("172.16.0.0/12")
-            .put("192.168.0.0/16")
-
         val rules = JSONArray()
-        rules.put(JSONObject().apply {
-            put("type", "field")
-            put("inboundTag", JSONArray().put("dns-in"))
-            put("outboundTag", "dns-out")
-        })
+        // Semua query DNS UDP/TCP ke port 53 ditangani oleh dns-out (FakeDNS)
         rules.put(JSONObject().apply {
             put("type", "field")
             put("port", 53)
             put("outboundTag", "dns-out")
         })
+        // Trafik LAN lokal lewat direct (kecuali 198.18.0.0/15 yang merupakan FakeDNS!)
         rules.put(JSONObject().apply {
             put("type", "field")
-            put("ip", privateCidrs)
+            put("ip", JSONArray()
+                .put("127.0.0.0/8")
+                .put("10.0.0.0/8")
+                .put("172.16.0.0/12")
+                .put("192.168.0.0/16")
+            )
             put("outboundTag", "direct")
         })
 
@@ -423,21 +414,42 @@ class MainActivity : AppCompatActivity() {
         if (deletedUri == selectedUri) {
             selectedUri = if (newList.length() > 0) newList.getString(0) else ""
             prefs.edit().putString("selected_uri", selectedUri).apply()
-            regenerateJsonFromSelected()
+            if (selectedUri.isNotEmpty()) {
+                regenerateJsonFromSelected()
+            } else {
+                etJsonEditor.setText("")
+            }
         }
         loadSavedAccounts()
     }
 
     private fun loadSavedAccounts() {
         accountListContainer.removeAllViews()
+        val hasInitialized = prefs.getBoolean("initialized_default", false)
         val list = JSONArray(prefs.getString("saved_accounts", "[]"))
-        if (list.length() == 0) {
+
+        // Hanya masukkan akun default sekali saat pertama kali instal aplikasi
+        if (!hasInitialized && list.length() == 0) {
             val defaultUri = "vless://e5522d0f-a427-4d81-8ea5-4428abd53016@support.zoom.us:443?type=ws&security=tls&host=support.zoom.us.sg3.natss.my.id&sni=support.zoom.us.sg3.natss.my.id&path=%2Fvless&fp=chrome#Zoom"
             list.put(defaultUri)
-            prefs.edit().putString("saved_accounts", list.toString()).apply()
+            prefs.edit()
+                .putString("saved_accounts", list.toString())
+                .putBoolean("initialized_default", true)
+                .apply()
         }
 
-        if (selectedUri.isEmpty() && list.length() > 0) {
+        if (list.length() == 0) {
+            val emptyTv = TextView(this).apply {
+                text = "Belum ada akun tersimpan. Tempel link di atas lalu klik + SIMPAN AKUN."
+                setTextColor(0xFF8B949E.toInt())
+                textSize = 12f
+                setPadding(8, 12, 8, 12)
+            }
+            accountListContainer.addView(emptyTv)
+            return
+        }
+
+        if (selectedUri.isEmpty()) {
             selectedUri = list.getString(0)
             prefs.edit().putString("selected_uri", selectedUri).apply()
             regenerateJsonFromSelected()
@@ -451,9 +463,8 @@ class MainActivity : AppCompatActivity() {
             val isSelected = (uriStr == selectedUri)
             val parsedUri = Uri.parse(uriStr)
             val rawLabel = parsedUri.fragment ?: parsedUri.host ?: "Akun #${i + 1}"
-            val label = URLDecoder.decode(rawLabel, "UTF-8")
+            val label = try { URLDecoder.decode(rawLabel, "UTF-8") } catch (_: Exception) { rawLabel }
 
-            // Baris kartu akun terpisah dengan margin bawah
             val rowLayout = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
