@@ -19,7 +19,7 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:backgroundTint="#21262D"
+            android:backgroundTint="#1F6FEB"
             android:text="Xray"
             android:textAllCaps="false"
             android:textColor="#FFFFFF" />
@@ -45,6 +45,62 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical">
+
+            <!-- Panel Khusus Mode XrayDNS (Tersembunyi di mode Xray) -->
+            <LinearLayout
+                android:id="@+id/panelXrayDns"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:background="#161B22"
+                android:orientation="vertical"
+                android:padding="10dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Konfigurasi SlowDNS / DNSTT"
+                    android:textColor="#58A6FF"
+                    android:textStyle="bold" />
+
+                <EditText
+                    android:id="@+id/etDnsResolver"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="6dp"
+                    android:background="#0D1117"
+                    android:hint="DNS Resolver (contoh: 8.8.8.8:53 atau 1.1.1.1:53)"
+                    android:paddingHorizontal="10dp"
+                    android:text="8.8.8.8:53"
+                    android:textColor="#C9D1D9"
+                    android:textColorHint="#6E7681"
+                    android:textSize="12sp" />
+
+                <EditText
+                    android:id="@+id/etDnsDomain"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="6dp"
+                    android:background="#0D1117"
+                    android:hint="Nameserver Domain (contoh: ns.domain.com)"
+                    android:paddingHorizontal="10dp"
+                    android:textColor="#C9D1D9"
+                    android:textColorHint="#6E7681"
+                    android:textSize="12sp" />
+
+                <EditText
+                    android:id="@+id/etDnsPubkey"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="6dp"
+                    android:background="#0D1117"
+                    android:hint="Public Key (hex 64 karakter)"
+                    android:paddingHorizontal="10dp"
+                    android:textColor="#C9D1D9"
+                    android:textColorHint="#6E7681"
+                    android:textSize="12sp" />
+            </LinearLayout>
 
             <!-- Header Tambah / Simpan Akun -->
             <LinearLayout
@@ -84,7 +140,7 @@
             <EditText
                 android:id="@+id/etAccountInput"
                 android:layout_width="match_parent"
-                android:layout_height="72dp"
+                android:layout_height="68dp"
                 android:layout_marginTop="8dp"
                 android:background="#161B22"
                 android:gravity="top|start"
@@ -123,7 +179,7 @@
                 android:textAllCaps="false"
                 android:textColor="#E6EDF3" />
 
-            <!-- ================= EDITOR JSON ================= -->
+            <!-- EDITOR JSON -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -151,7 +207,7 @@
                         android:id="@+id/tvJsonToggleIcon"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="▲"
+                        android:text="▼"
                         android:textColor="#8B949E" />
                 </LinearLayout>
 
@@ -159,11 +215,12 @@
                     android:id="@+id/bodyJsonEditor"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical">
+                    android:orientation="vertical"
+                    android:visibility="gone">
 
                     <LinearLayout
                         android:layout_width="match_parent"
-                        android:layout_height="240dp"
+                        android:layout_height="220dp"
                         android:background="#0D1117"
                         android:orientation="horizontal">
 
@@ -226,27 +283,49 @@
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
-            <!-- =============================================== -->
 
             <!-- LOG -->
-            <TextView
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:text="LOG"
-                android:textColor="#E6EDF3"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/tvLogs"
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="LOG"
+                    android:textColor="#E6EDF3"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnClearLog"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Bersihkan"
+                    android:textColor="#58A6FF"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <ScrollView
+                android:id="@+id/scrollLogs"
                 android:layout_width="match_parent"
-                android:layout_height="150dp"
+                android:layout_height="170dp"
                 android:layout_marginTop="6dp"
                 android:background="#161B22"
-                android:fontFamily="monospace"
-                android:padding="8dp"
-                android:textColor="#8B949E"
-                android:textSize="11sp" />
+                android:padding="8dp">
+
+                <TextView
+                    android:id="@+id/tvLogs"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:text="Siap...\n"
+                    android:textColor="#8B949E"
+                    android:textSize="11sp" />
+            </ScrollView>
         </LinearLayout>
     </ScrollView>
 
