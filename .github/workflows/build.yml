@@ -39,8 +39,10 @@ jobs:
           GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -ldflags="-s -w" -o ../../app/src/main/jniLibs/arm64-v8a/libdnstt.so .
           cd ../..
 
-          # 3. Unduh hev-socks5-tunnel (tun2socks) arm64
-          wget -q -O app/src/main/jniLibs/arm64-v8a/libtun2socks.so https://github.com/heiher/hev-socks5-tunnel/releases/latest/download/hev-socks5-tunnel-linux-arm64
+          # 3. Unduh tun2socks (xjasonlyu/tun2socks) Android arm64
+          wget -q https://github.com/xjasonlyu/tun2socks/releases/latest/download/tun2socks-android-arm64.zip
+          unzip -q tun2socks-android-arm64.zip
+          mv tun2socks-android-arm64 app/src/main/jniLibs/arm64-v8a/libtun2socks.so
           chmod +x app/src/main/jniLibs/arm64-v8a/libtun2socks.so
 
       - name: Setup Gradle 8.5
