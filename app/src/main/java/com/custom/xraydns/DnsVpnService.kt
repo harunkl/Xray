@@ -94,12 +94,12 @@ class DnsVpnService : VpnService() {
         val fd = vpnInterface!!.fd
         sendLog("[TUN] Antarmuka TUN aktif (FD=$fd). Menghubungkan tun2socks...")
 
-        // 4. Jalankan tun2socks (mendukung argumen standar xjasonlyu/tun2socks)
+        // 4. Jalankan tun2socks sesuai flag resmi xjasonlyu/tun2socks (-d, -p, --loglevel)
         tun2socksProcess = ProcessBuilder(
             tun2socksBin,
-            "-device", "fd://$fd",
-            "-proxy", "socks5://127.0.0.1:10808",
-            "-loglevel", "info"
+            "-d", "fd://$fd",
+            "-p", "socks5://127.0.0.1:10808",
+            "--loglevel", "warn"
         ).redirectErrorStream(true).start()
         streamOutputToLog("TUN2SOCKS", tun2socksProcess!!)
     }
