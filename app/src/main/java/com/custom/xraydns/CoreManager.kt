@@ -20,29 +20,36 @@ class CoreManager(private val context: Context, private val onLog: (String) -> U
     ) {
         stopCore()
 
-        // Simpan config.json Xray ke internal filesDir
         val configFile = File(context.filesDir, "xray_config.json")
         configFile.writeText(xrayConfigJson)
 
-        // 1. Jika mode XrayDNS aktif, jalankan dnstt-client di port lokal 7000
         if (isXrayDnsMode) {
+            val cleanDns = dnsResolver.trim().ifEmpty { "8.8.8.8" }
+            val cleanNs = nameserver.trim()
+            val cleanPub = publicKey.trim()
+
+            if (cleanNs.isEmpty() || cleanPub.isEmpty()) {
+                throw IllegalArgumentException("Nameserver dan PublicKey wajib diisi pada mode XrayDNS")
+            }
+
             val dnsttBin = File(nativeDir, "libdnstt.so").absolutePath
             val cmdDnstt = listOf(
                 dnsttBin,
-                "-udp", "$dnsResolver:53",
-                "-pubkey", publicKey.trim(),
-                nameserver.trim(),
+                "-udp", "$cleanDns:53",
+                "-pubkey", cleanPub,
+                cleanNs,
                 "127.0.0.1:7000"
             )
-            onLog("[DNSTT] Starting tunnel via $dnsResolver -> $nameserver")
-            dnsttProcess = startProcess(cmdDnstt, "DNSTT")
-            Thread.sleep(500) // Beri jeda singkat agar port 7000 siap
+            onLog("[SLOWDNS] Menjalankan DNSTT via $cleanDns -> $cleanNs")
+            dnsttProcess = startProcess(cmdDnstt, "SLOWDNS")
+            Thread.sleep(600)
+        } else {
+            onLog("[MODE] Mode Xray langsung aktif (SlowDNS dinonaktifkan)")
         }
 
-        // 2. Jalankan Xray-core
         val xrayBin = File(nativeDir, "libxray.so").absolutePath
         val cmdXray = listOf(xrayBin, "run", "-c", configFile.absolutePath)
-        onLog("[XRAY] Starting Xray-core...")
+        onLog("[XRAY] Menjalankan Xray-core...")
         xrayProcess = startProcess(cmdXray, "XRAY")
     }
 
@@ -67,6 +74,6 @@ class CoreManager(private val context: Context, private val onLog: (String) -> U
         xrayProcess = null
         dnsttProcess?.destroy()
         dnsttProcess = null
-        onLog("[SYSTEM] Core stopped.")
+        onLog("[SYSTEM] Core berhenti.")
     }
 }
