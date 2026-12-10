@@ -43,11 +43,14 @@ jobs:
           wget -q -O app/src/main/jniLibs/arm64-v8a/libtun2socks.so https://github.com/heiher/hev-socks5-tunnel/releases/latest/download/hev-socks5-tunnel-linux-arm64
           chmod +x app/src/main/jniLibs/arm64-v8a/libtun2socks.so
 
-      - name: Setup Gradle & Build Debug APK
-        uses: gradle/actions/setup-gradle@v3
-      
+      - name: Setup Gradle 8.5
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
+          cache-disabled: true
+
       - name: Build APK
-        run: gradle assembleDebug
+        run: gradle assembleDebug --stacktrace
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
