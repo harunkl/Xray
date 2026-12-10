@@ -74,7 +74,7 @@ class DnsVpnService : VpnService() {
 
         Thread.sleep(300)
 
-        // 3. Bangun antarmuka VPN TUN (subnet 10.10.0.1/24 terpisah dari FakeDNS 198.18.0.0/15)
+        // 3. Bangun antarmuka VPN TUN
         val builder = Builder()
             .setSession("XrayDNS")
             .setMtu(1500)
@@ -94,26 +94,43 @@ class DnsVpnService : VpnService() {
             return
         }
 
+        // Duplikasi FD TUN ke nomor FD rendah (mis. 3..10) & hapus FD_CLOEXEC
         val rawFd = vpnInterface!!.fileDescriptor
+        val dupFd = Os.dup(rawFd)
         try {
-            val flags = Os.fcntlInt(rawFd, OsConstants.F_GETFD, 0)
-            Os.fcntlInt(rawFd, OsConstants.F_SETFD, flags and OsConstants.FD_CLOEXEC.inv())
+            val flags = Os.fcntlInt(dupFd, OsConstants.F_GETFD, 0)
+            Os.fcntlInt(dupFd, OsConstants.F_SETFD, flags and OsConstants.FD_CLOEXEC.inv())
         } catch (e: Exception) {
             sendLog("[WARN] Gagal clear FD_CLOEXEC: ${e.message}")
         }
 
-        val fd = vpnInterface!!.fd
-        sendLog("[TUN] Antarmuka TUN aktif (FD=$fd). Menghubungkan tun2socks...")
+        val myPid = android.os.Process.myPid()
+        val fdNum = getFdNumber(dupFd)
+        sendLog("[TUN] Antarmuka TUN aktif (PID=$myPid, FD=$fdNum). Menghubungkan tun2socks...")
 
-        // 4. Jalankan xjasonlyu/tun2socks
-        tun2socksProcess = ProcessBuilder(
-            tun2socksBin,
-            "-d", "fd://$fd",
-            "-p", "socks5://127.0.0.1:10808",
-            "--mtu", "1500",
-            "--loglevel", "warn"
-        ).redirectErrorStream(true).start()
+        // 4. Buka kembali /proc/$myPid/fd/$fdNum melalui shell sebelum ProcessBuilder menutup FD tinggi
+        // sehingga FD dipetakan ke FD 3 yang tetap terbuka saat exec libtun2socks.so!
+        val shellCmd = "exec 3<>/proc/$myPid/fd/$fdNum && exec \"$tun2socksBin\" -d fd://3 -p socks5://127.0.0.1:10808 --mtu 1500 --loglevel info"
+        tun2socksProcess = ProcessBuilder("/system/bin/sh", "-c", shellCmd)
+            .redirectErrorStream(true)
+            .start()
         streamOutputToLog("TUN2SOCKS", tun2socksProcess!!)
+
+        // Tutup duplikat lokal setelah proses anak mengambil alih /proc/$myPid/fd/$fdNum
+        Thread {
+            Thread.sleep(500)
+            try { Os.close(dupFd) } catch (_: Exception) {}
+        }.start()
+    }
+
+    private fun getFdNumber(fd: java.io.FileDescriptor): Int {
+        return try {
+            val field = java.io.FileDescriptor::class.java.getDeclaredField("descriptor")
+            field.isAccessible = true
+            field.getInt(fd)
+        } catch (_: Exception) {
+            vpnInterface?.fd ?: -1
+        }
     }
 
     private fun streamOutputToLog(tag: String, process: Process) {
