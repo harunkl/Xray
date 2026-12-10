@@ -81,10 +81,10 @@ class DnsVpnService : VpnService() {
             val tunBin = File(applicationInfo.nativeLibraryDir, "libtun2socks.so").absolutePath
             val pb = ProcessBuilder(
                 tunBin,
-                "-device", "fd://$fd",
-                "-proxy", "socks5://127.0.0.1:10808",
-                "-mtu", mtu.toString(),
-                "-loglevel", "warning"
+                "--device", "fd://$fd",
+                "--proxy", "socks5://127.0.0.1:10808",
+                "--mtu", mtu.toString(),
+                "--loglevel", "warn"
             )
             pb.redirectErrorStream(true)
             val proc = pb.start()
