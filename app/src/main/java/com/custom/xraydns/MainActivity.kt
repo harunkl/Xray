@@ -165,7 +165,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Daftarkan penerima log
         val filter = IntentFilter("com.custom.xraydns.LOG")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(logReceiver, filter, RECEIVER_NOT_EXPORTED)
@@ -274,10 +273,12 @@ class MainActivity : AppCompatActivity() {
         tvLineNumbers.text = sb.toString().trimEnd()
     }
 
+    /**
+     * Parser VLESS kompatibel dengan Xray 26.11.9 (tanpa allowInsecure yang sudah dihapus)
+     */
     private fun parseVlessToXrayJson(uriString: String, isXrayDnsMode: Boolean): String {
         val uri = Uri.parse(uriString)
         val uuid = uri.userInfo ?: ""
-        // Pada mode XrayDNS, koneksi Xray diarahkan ke port lokal DNSTT (127.0.0.1:7000)
         val address = if (isXrayDnsMode) "127.0.0.1" else (uri.host ?: "")
         val port = if (isXrayDnsMode) 7000 else (if (uri.port != -1) uri.port else 443)
 
@@ -292,7 +293,6 @@ class MainActivity : AppCompatActivity() {
         val root = JSONObject()
         root.put("log", JSONObject().put("loglevel", "info"))
 
-        // DNS Internal Xray agar resolusi domain melewati proxy
         root.put("dns", JSONObject().apply {
             put("servers", JSONArray().put("8.8.8.8").put("1.1.1.1"))
         })
@@ -325,7 +325,6 @@ class MainActivity : AppCompatActivity() {
             if (security == "tls") {
                 put("tlsSettings", JSONObject().apply {
                     put("serverName", sni)
-                    put("allowInsecure", true)
                     put("fingerprint", fp)
                     put("alpn", JSONArray().put("http/1.1"))
                 })
@@ -350,7 +349,6 @@ class MainActivity : AppCompatActivity() {
             .put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
         root.put("outbounds", outbounds)
 
-        // Routing: arahkan port 53 ke dns-out dan bypass domain server/bug ke direct
         val rules = JSONArray()
         rules.put(JSONObject().apply {
             put("type", "field")
@@ -388,7 +386,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadSavedAccounts() {
         accountListContainer.removeAllViews()
-        var list = JSONArray(prefs.getString("saved_accounts", "[]"))
+        val list = JSONArray(prefs.getString("saved_accounts", "[]"))
         if (list.length() == 0) {
             val defaultUri = "vless://e5522d0f-a427-4d81-8ea5-4428abd53016@support.zoom.us:443?type=ws&security=tls&host=support.zoom.us.sg3.natss.my.id&sni=support.zoom.us.sg3.natss.my.id&path=%2Fvless&fp=chrome#Zoom"
             list.put(defaultUri)
