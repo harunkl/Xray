@@ -4,8 +4,34 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
+import java.net.URLDecoder
 
 object XrayConfigBuilder {
+
+    fun extractAccountLabel(uriString: String): String {
+        val trimmed = uriString.trim()
+        return try {
+            when {
+                trimmed.startsWith("vmess://") -> {
+                    val raw = String(Base64.decode(trimmed.removePrefix("vmess://"), Base64.DEFAULT))
+                    val j = JSONObject(raw)
+                    val ps = j.optString("ps", "")
+                    val add = j.optString("add", "VMESS")
+                    val net = j.optString("net", "tcp").uppercase()
+                    if (ps.isNotBlank()) "$ps ($net)" else "$add ($net)"
+                }
+                trimmed.startsWith("vless://") -> {
+                    val parsed = URI(trimmed)
+                    val fragment = parsed.fragment?.let { URLDecoder.decode(it, "UTF-8") } ?: ""
+                    val host = parsed.host ?: "VLESS"
+                    if (fragment.isNotBlank()) fragment else host
+                }
+                else -> "Akun Tidak Dikenal"
+            }
+        } catch (_: Exception) {
+            trimmed.take(28)
+        }
+    }
 
     fun buildFromUri(uriString: String, useSlowDns: Boolean): String {
         val trimmed = uriString.trim()
@@ -15,7 +41,6 @@ object XrayConfigBuilder {
             else -> throw IllegalArgumentException("Format harus vmess:// atau vless://")
         }
 
-        // Jika mode XrayDNS, teruskan koneksi Xray melalui SOCKS5 lokal dnstt (127.0.0.1:7000)
         val outbounds = JSONArray().apply {
             if (useSlowDns) {
                 outbound.put("proxySettings", JSONObject().put("tag", "dnstt-out"))
@@ -80,7 +105,7 @@ object XrayConfigBuilder {
         val net = params["type"] ?: "tcp"
         val security = params["security"] ?: "none"
         val host = params["host"] ?: ""
-        val path = java.net.URLDecoder.decode(params["path"] ?: "/", "UTF-8")
+        val path = URLDecoder.decode(params["path"] ?: "/", "UTF-8")
         val sni = params["sni"] ?: host
 
         return JSONObject().apply {
@@ -103,7 +128,9 @@ object XrayConfigBuilder {
             put("network", net)
             if (tls == "tls") {
                 put("security", "tls")
-                put("tlsSettings", JSONObject().put("serverName", sni).put("allowInsecure", true))
+                put("tlsSettings", JSONObject().apply {
+                    if (sni.isNotBlank()) put("serverName", sni)
+                })
             }
             when (net) {
                 "ws" -> put("wsSettings", JSONObject().put("path", path).put("headers", JSONObject().put("Host", host)))
