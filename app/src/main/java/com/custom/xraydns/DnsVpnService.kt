@@ -1,9 +1,6 @@
 package com.custom.xraydns
 
 import android.content.Intent
-import android.net.LocalServerSocket
-import android.net.LocalSocket
-import android.net.LocalSocketAddress
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.system.Os
@@ -77,14 +74,13 @@ class DnsVpnService : VpnService() {
 
         Thread.sleep(300)
 
-        // 3. Bangun antarmuka VPN TUN
+        // 3. Bangun antarmuka VPN TUN (subnet 10.10.0.1/24 terpisah dari FakeDNS 198.18.0.0/15)
         val builder = Builder()
             .setSession("XrayDNS")
             .setMtu(1500)
-            .addAddress("198.18.0.1", 15)
+            .addAddress("10.10.0.1", 24)
             .addRoute("0.0.0.0", 0)
             .addDnsServer("8.8.8.8")
-            .addDnsServer("1.1.1.1")
 
         try {
             builder.addDisallowedApplication(packageName)
@@ -98,7 +94,6 @@ class DnsVpnService : VpnService() {
             return
         }
 
-        // Hapus flag FD_CLOEXEC pada FileDescriptor TUN agar tidak ditutup otomatis oleh Android saat execve()
         val rawFd = vpnInterface!!.fileDescriptor
         try {
             val flags = Os.fcntlInt(rawFd, OsConstants.F_GETFD, 0)
@@ -110,13 +105,13 @@ class DnsVpnService : VpnService() {
         val fd = vpnInterface!!.fd
         sendLog("[TUN] Antarmuka TUN aktif (FD=$fd). Menghubungkan tun2socks...")
 
-        // 4. Jalankan xjasonlyu/tun2socks (FD tetap terbuka karena FD_CLOEXEC telah dicabut)
+        // 4. Jalankan xjasonlyu/tun2socks
         tun2socksProcess = ProcessBuilder(
             tun2socksBin,
             "-d", "fd://$fd",
             "-p", "socks5://127.0.0.1:10808",
             "--mtu", "1500",
-            "--loglevel", "info"
+            "--loglevel", "warn"
         ).redirectErrorStream(true).start()
         streamOutputToLog("TUN2SOCKS", tun2socksProcess!!)
     }
