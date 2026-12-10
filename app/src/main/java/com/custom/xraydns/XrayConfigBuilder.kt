@@ -55,15 +55,23 @@ object XrayConfigBuilder {
             } else {
                 put(outbound)
             }
+            put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
         }
 
         return JSONObject().apply {
             put("log", JSONObject().put("loglevel", "warning"))
+            put("dns", JSONObject().apply {
+                put("servers", JSONArray().put("8.8.8.8").put("1.1.1.1"))
+            })
             put("inbounds", JSONArray().put(JSONObject().apply {
                 put("tag", "socks-in")
                 put("port", 10808)
                 put("listen", "127.0.0.1")
                 put("protocol", "socks")
+                put("sniffing", JSONObject().apply {
+                    put("enabled", true)
+                    put("destOverride", JSONArray().put("http").put("tls"))
+                })
                 put("settings", JSONObject().put("udp", true))
             }))
             put("outbounds", outbounds)
@@ -133,8 +141,14 @@ object XrayConfigBuilder {
                 })
             }
             when (net) {
-                "ws" -> put("wsSettings", JSONObject().put("path", path).put("headers", JSONObject().put("Host", host)))
-                "httpupgrade" -> put("httpupgradeSettings", JSONObject().put("path", path).put("host", host))
+                "ws" -> put("wsSettings", JSONObject().apply {
+                    put("path", path)
+                    if (host.isNotBlank()) put("host", host)
+                })
+                "httpupgrade" -> put("httpupgradeSettings", JSONObject().apply {
+                    put("path", path)
+                    if (host.isNotBlank()) put("host", host)
+                })
                 "grpc" -> put("grpcSettings", JSONObject().put("serviceName", path))
             }
         }
